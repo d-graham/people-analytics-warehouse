@@ -1,6 +1,6 @@
 # people-analytics-warehouse
 
-people-analytics project created for SQL practice and portfolio work in the people analytics domain.
+Analyzed two million federal workforce records to develop and answer people analytics workforce questions.
 
 # Data
 OPM Federal Workforce Data provides monthly published federal employment raw data, federal accessions raw data, and federal separations raw data. Using this resource seeking employee data that is more realistic than project sources. Source: https://data.opm.gov/get-data/data-downloads
@@ -34,3 +34,16 @@ This warehouse is built on official monthly snapshots suitable for monthly snaps
 # Loading process
 
 “Bronze data is loaded via a local shell script using PostgreSQL \copy. A sample with credentials and paths removed is provided in scripts/. The tables are append-only by the snapshot_yyyymm supplied in the source files.”
+
+# Key Decisions
+
+- Medallion warehouse chosen for analytical querying of structured monthly HR snapshots.
+- Single-month scope for v1. Employment files are ~1.7 GB each. Loading one static month first allows familiarization with the data and keeps the initial artifact shippable. Multi-month history and the public API are deferred.
+- Append-oriented design. Bronze and silver tables are structured so additional monthly files can be appended later without redesign.
+- Raw source files kept outside the repository. The employment file alone exceeds GitHub’s file-size limits. The repo documents the OPM source and exact month/version; the files themselves stay local.
+- Codes stored as text. Occupation series and similar fields retain leading zeros and sentinel values (e.g., *). Casting to integer would lose information.
+Identical employment rows not de-duplicated. No stable person identifier exists. Removing duplicates would incorrectly drop real records.
+Redacted pay and location handled explicitly. Values arriving as the text “REDACTED” are converted to NULL with a companion flag so analyses can distinguish missing from zero.
+- File-month vs. effective-month distinction. Some actions in a given file were effective in prior months. Both dates are retained and a flag marks late-processed records.
+- Missing occupation category on separations backfilled. The field is blank on the majority of separation rows and is filled from the series-to-category mapping present in the employment file.
+- Analysis grain is aggregate. Absence of an employee ID limits the project to agency, occupation, location, and demographic cuts rather than person-level tracking. This constraint is stated explicitly.
