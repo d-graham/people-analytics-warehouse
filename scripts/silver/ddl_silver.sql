@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS silver.employment (
     tenure_code	                                VARCHAR(50),
     veteran_indicator	                        VARCHAR(50),
     work_schedule	                            VARCHAR(50),
-    work_schedule_code	                        VARCHAR(50)
+    work_schedule_code	                        VARCHAR(50),
+    dwh_create_date                             TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 DROP TABLE IF EXISTS silver.accessions;
@@ -143,7 +144,8 @@ CREATE TABLE IF NOT EXISTS silver.accessions (
     tenure_code	                                VARCHAR(50),
     veteran_indicator	                        VARCHAR(50),
     work_schedule	                            VARCHAR(50),
-    work_schedule_code	                        VARCHAR(50)
+    work_schedule_code	                        VARCHAR(50),
+    dwh_create_date                             TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 
@@ -217,7 +219,8 @@ CREATE TABLE IF NOT EXISTS silver.separations (
     tenure_code	                                VARCHAR(50),
     veteran_indicator	                        VARCHAR(50),
     work_schedule	                            VARCHAR(50),
-    work_schedule_code	                        VARCHAR(50)
+    work_schedule_code	                        VARCHAR(50),
+    dwh_create_date                             TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 
