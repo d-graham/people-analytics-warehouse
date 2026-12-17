@@ -281,3 +281,50 @@ WHERE agency NOT IN (
     FROM bronze.employment
 )
 GROUP BY agency
+
+-- Considering the codes within appointment_type and their relation to nsftp_indicator
+-- Do not see a clear relation between nsftp_indicator and 'Permanent' or 'Nonpermanent' values in appoointment_type
+-- There exist sentinel values 'INVALID' (279) in appointment type, no nulls seen
+SELECT
+appointment_type,
+nsftp_indicator,
+COUNT(*)
+FROM bronze.employment
+GROUP BY nsftp_indicator, appointment_type;
+
+-- Closer look at the INVALID sentinel values
+SELECT *
+FROM bronze.employment
+WHERE appointment_type = 'INVALID';
+
+-- Considering relation between appointment_not_to_exceed_date on accessions and the nsftp_indicator
+SELECT *
+FROM bronze.accessions
+WHERE appointment_not_to_exceed_date IS NOT NULL;
+
+-- There exist 4 accessions with an appointment_not_to_exceed_date, and nsftp_indicator 'Y'
+-- Two are in department of veterans affairs, may come into play with workforce retirement analysis
+SELECT *
+FROM bronze.accessions
+WHERE appointment_not_to_exceed_date IS NOT NULL AND nsftp_indicator = 'Y';
+
+-- There also exists NULL cases (954) with nsftp_indicator 'N'
+-- Suspect this may be reasonable indicator that there is not consistency in appointment_not_to_exceed_date use for seasonal, temp, or non-permanent ees
+SELECT *
+FROM bronze.accessions
+WHERE appointment_not_to_exceed_date IS NULL AND nsftp_indicator = 'N';
+
+
+-- Continuing exploration of appoint_not_to_exceed_date on the separations file
+SELECT *
+FROM bronze.separations
+WHERE appointment_not_to_exceed_date IS NOT NULL;
+
+-- There exist cases here also, with separations it would be reasonable for separation for reasons other than the date. Seems fine.
+SELECT *
+FROM bronze.separations
+WHERE appointment_not_to_exceed_date IS NOT NULL AND nsftp_indicator = 'Y';
+
+SELECT *
+FROM bronze.accessions
+WHERE appointment_not_to_exceed_date IS NULL AND nsftp_indicator = 'N';
