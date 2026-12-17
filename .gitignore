@@ -10,3 +10,4 @@ venv/
 *.txt
 .DS_Store
 *.local.sh
+*.local.md
