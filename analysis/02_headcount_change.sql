@@ -21,6 +21,12 @@ Separations, 'other' separations:
   - further context: Separations include an OTHER SEPARATION category (1088 records, ~6.4%). Documentation indicates this is a residual
     category that can include death, and terminations or removals for discipline/performance, and other separations that do not fit the more specific codes.
 
+Separations, past effective dates:
+  - decision: No special handling beyond a call out for past separations.
+  - further context: Past personnel action effective dates appear reasonable, it is normal for there to be a delay for some terminations to appear in data systems
+    (e.g. an employee who has quit without notice, following a leave, or other reasons). No trend observed in type of separation reason correlated with late dates.
+
+
 
 -----
 decision: whether the May loss is mostly voluntary (retention lever), retirements (succession lever), or structural (RIF, DRP, expired appointments: no retention lever).
@@ -41,17 +47,19 @@ Output: a 100% stacked bar of separation mix (VA vs rest of government) and a br
 
 */
 
+/* ----------------------------------------------------------
+Prepare Separations data for exploration and further analysis
+------------------------------------------------------------- */
+
 SELECT * FROM silver.separations LIMIT 10;
 SELECT COUNT(*) FROM silver.separations;
-SELECT DISTINCT drp_indicator FROM silver.separations;
+SELECT DISTINCT drp_indicator FROM silver.separations; -- there exists a deferred retirement plan flag to consider when classifying separations
 
--- Develop classifications of separation categories to explore the separations file
--- First thought is to group by voluntary separations (retention), retirements (succession), or structural (reduction in force, deferred resignation program, expired appointments)
--- After constructing a separations group can then look at comparisons across department and operational categories reviewed in high-level headcounts
+/* Classify separation categories to support further exploration */
 
--- Separation categories counts at a high level to get sense for what needs to be grouped
--- Based on this look identified most classifications for separation, with need to look further into drp_indicator and the Other Separation category
--- Explored that information and added decisions to header
+-- Query explores separation category counts to see what needs to be grouped to understand separation reasons
+-- Results inform idea to group separations by voluntary (retention), retirement (succession), or structural (reduction in force, deferred resignation program, expired appointments)
+-- To do so, need to take a closer look at the 'drp_indicator' dimension, and the 'Other' separation category value
 SELECT
     separation_category,
     separation_category_code,
@@ -63,11 +71,12 @@ FROM silver.separations
 GROUP BY separation_category, separation_category_code
 ORDER BY separation_category;
 
--- Explorating full record of OTHER ('SL') separations to explore if visible patterns exist
--- Do not see evidence of appointment_not_to_exceed_date populated across selection, nor other patterns that give a deeper insight into what separations represent
--- Searching documentation it appears this category is used as a residual category that can include death, or removals for discipline/performance or
--- terminations that do not fit the more specific codes. Involuntary separations would fit within this residual category but it goes beyond that.
--- Decision: Leaving as its own 'Other' category and not rolling it into Voluntary or Retitement categories to avoid overstating those metrics.
+-- Explores 'Other' (SL) separations full records
+-- Results do not show a clear pattern or relation with other fields such as appointment_not_to_exceed_date
+-- Documentation folder includes a stale (2025) OPM Federal Separations Data Notes document providing additional detail that
+-- the 'Other' category can include death, removals for discipline/performance, or terminations that do not fit the more specific codes.
+-- More recent documentation notes cannot be located within the OPM Federal Workforce information published at time of this project.
+-- Decision: Including a category for 'Other' in classification for separation reasons
 SELECT *
 FROM silver.separations
 WHERE separation_category_code = 'SL'
@@ -93,9 +102,10 @@ FROM silver.separations
 GROUP BY separation_category, separation_category_code, separation_group
 ORDER BY separation_category;
 
+/* Apply separation categories and structure query to support aggregation */
 
--- Structure query with separation groups in CTE for reference
--- Providing high level snapshot of the grouped separations across entire federal workforce
+-- Query moves the classification into a CTE for reuse in later queries
+-- Provides high level look of counts by seperation classifications developed
 WITH separations_grouped AS (
     SELECT
         *,
@@ -119,7 +129,8 @@ GROUP BY separation_group
 ORDER BY pct_total_separations DESC;
 
 
--- Structuring separations to count by separation group in columns, this will allow for querying by department and other dimensions as workforce snapshots
+-- Query uses separation group classifications to begin aggregating counts
+-- Results in a structure that can be used to start exploring separation reasons by dimension
 WITH separations_grouped AS (
     SELECT
         *,
@@ -145,7 +156,7 @@ SELECT
 FROM separations_grouped
 
 
--- Bringing in dimension department to get a sense for how separations count across departments
+-- Query brings in dimension 'Department' resulting in first sense of separation counts across federal workforce by department
 WITH separations_grouped AS (
     SELECT
         *,
@@ -178,7 +189,7 @@ FROM separations_grouped
 GROUP BY department
 ORDER BY count_separations DESC;
 
-/* 
+/* Considering next steps:
 In separation counts developed above percentages are by row. Also interested in seeing percentages by column, which lends itself toward
 creating metrics to see which stand out as disproportional to scale of a dimension value. This work begins to be its own business questions.
 
@@ -187,6 +198,59 @@ aggregations from employment, separations, and accessions data by union of dimen
 reasons for select dimensions.
 */
 
+/* Inspect late separation effective dates by separation category */
+
+SELECT * FROM silver.separations LIMIT 10;
+
+-- Exploring separation dates for trend with relation to separation reason
+-- Chose not to add any flags for past personnel_action_effective_date
+-- With consideration of scope and brevity I can get the sense of separation reasons I want from this view with counts added
+SELECT
+    personnel_action_effective_date_yyyymm,
+    COUNT(*) AS count_separation_date
+FROM silver.separations
+GROUP BY personnel_action_effective_date_yyyymm
+ORDER BY personnel_action_effective_date_yyyymm DESC;
+
+-- Query explores seperation reasons and drp_indicator by personnel_action_effective_date
+-- Results: no clear trends seen in past effective dates with regard to separation reasons, or drp_indicator
+-- decision: No special handling beyond a call out for past separations.
+-- further context: Past personnel action effective dates appear reasonable, it is normal for there to be a delay for some terminations to appear in data systems
+-- (e.g. an employee who has quit without notice, following a leave, or other reasons).
+WITH separations_grouped AS (
+    SELECT
+        *,
+        CASE
+            WHEN drp_indicator = 'Y' THEN 'Structural'
+            WHEN separation_category_code IN ('SH', 'SJ') THEN 'Structural'
+            WHEN separation_category_code IN ('SD', 'SE', 'SG') AND drp_indicator = 'N' THEN 'Retirement'
+            WHEN separation_category_code IN ('SA', 'SB') AND drp_indicator = 'N' THEN 'Transfer Out'
+            WHEN separation_category_code IN ('SC') AND drp_indicator = 'N' THEN 'Voluntary'
+            WHEN separation_category_code IN ('SL') AND drp_indicator = 'N' THEN 'Other'
+            ELSE 'Unexpected Condition'
+        END AS separation_group
+    FROM silver.separations
+)
+SELECT
+    personnel_action_effective_date_yyyymm,
+    COUNT(*) AS count_separations,
+    ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS pct_total_separations,
+    SUM(CASE WHEN drp_indicator = 'Y' THEN 1 ELSE 0 END) AS count_drp_indicator,
+    SUM(CASE WHEN separation_group = 'Voluntary' THEN 1 ELSE 0 END) AS ct_voluntary, 
+    SUM(CASE WHEN separation_group = 'Retirement' THEN 1 ELSE 0 END) AS ct_retirement, 
+    SUM(CASE WHEN separation_group = 'Other' THEN 1 ELSE 0 END) AS ct_other, 
+    SUM(CASE WHEN separation_group = 'Structural' THEN 1 ELSE 0 END) AS ct_structural, 
+    SUM(CASE WHEN separation_group = 'Transfer Out' THEN 1 ELSE 0 END) AS ct_transfer,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Voluntary' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_voluntary,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Retirement' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_retirement,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Other' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_other,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Structural' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_structural,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Transfer Out' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_transfer
+FROM separations_grouped
+GROUP BY personnel_action_effective_date_yyyymm
+ORDER BY personnel_action_effective_date_yyyymm DESC;
+
+/* Join separations to employment data to be able to explore counts by scale of headcount */
 
 -- Developing join between separations and employment data to compare separation counts against headcount
 WITH dimensions AS (
@@ -251,15 +315,7 @@ LEFT JOIN emp AS e ON d.department = e.department
 LEFT JOIN sep AS s ON d.department = s.department
 ORDER BY emp_ct DESC;
 
-
-
-
 -- Validation check of counts after join (returns all records expected)
-SELECT COUNT(*) FROM silver.employment
--- Employment (2025993 of 2025993 records, okay)
-SELECT COUNT(*) FROM silver.separations
--- Separation (17105 of 17105 records, okay)
-
 WITH dimensions AS (
     SELECT department FROM silver.employment
     UNION
@@ -327,3 +383,27 @@ SELECT
     SUM(emp_ct) AS emp_ct_total,
     SUM(sep_ct) AS sep_ct_total
 FROM final;
+
+-- Overall counts to compare against
+SELECT COUNT(*) FROM silver.employment
+-- Employment (2025993 of 2025993 records, okay)
+SELECT COUNT(*) FROM silver.separations
+-- Separation (17105 of 17105 records, okay)
+
+-- Validation successful
+
+/* ----------------------------------------------------------
+Prepare Accessions data for exploration and further analysis
+------------------------------------------------------------- */
+
+/* Inspect late separation effective dates by separation category */
+/* Accession reasons analysis */
+
+SELECT * FROM silver.accessions LIMIT 100;
+
+SELECT
+    accession_category,
+    accession_category_code,
+    COUNT(*) AS acc_ct
+FROM silver.accessions
+GROUP BY accession_category, accession_category_code;
