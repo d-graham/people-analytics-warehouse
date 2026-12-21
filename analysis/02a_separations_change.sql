@@ -26,25 +26,16 @@ Separations, past effective dates:
   - further context: Past personnel action effective dates appear reasonable, it is normal for there to be a delay for some terminations to appear in data systems
     (e.g. an employee who has quit without notice, following a leave, or other reasons). No trend observed in type of separation reason correlated with late dates.
 
-
-
------
-decision: whether the May loss is mostly voluntary (retention lever), retirements (succession lever), or structural (RIF, DRP, expired appointments: no retention lever).
-
-Metrics:
-separations by separation_group: QUIT (SC); RETIREMENT (SD, SE, SG); TRANSFER OUT (SA, SB); RIF (SH); TERMINATION/EXPIRED APPT (SJ); OTHER (SL).
-of_which_drp (drp_indicator = Y).
-accessions by group: NEW HIRE (AC, AD, AE) and TRANSFER IN (AA, AB).
-Headcount bridge: start_est = end − accessions + separations; net_change = accessions − separations.
-
-Edge cases: late-processed actions are counted in the file month (show of_which_late_processed).
-Transfers out leave VA but not federal service: report them separately and never call them quits.
-
-Technique: mix analysis (VA vs rest of government, with window-function shares), and a 
-headcount bridge with a reconstructed start-of-month headcount (no April file in v1).
-
-Output: a 100% stacked bar of separation mix (VA vs rest of government) and a bridge (waterfall) chart. sql/08 Q2a–Q2b.
-
+Separations, past effective dates (metrics considerations):
+  - decision: Include past effective dates in separation metrics, with comment in data assumptions made
+  - further context: About ~7% of May 2026 separations reported in May occurred earlier than May/April 2026. A decision must be made on whether to include
+    these past dated separations in metrics because the number of them is significant (e.g. less than ~1% may be negiligible). For administrative reasons
+    the most common approach is to include past dated separations in a months separation metrics because they represent the companies best understanding
+    as of that moment in time on which decisions are made. In some companies and for some predictive analysis it may be beneficial to later 'true-up' past
+    reported metrics. This comes at a cost of time and the complexity of shifting metrics (for example why did this number reported to the board change?).
+    Whether the value of additional precision is worth the cost of maintaining a process of true-ups should be examined withinexisting data tools, industry, and
+    management culture. With external audits providing a copy of the headcount snapshot before and after the reporting period, reconciled, with description
+    of those numbers that changed due to past separation reporting is sufficient for their purposes in most regulated environments.
 */
 
 /* ----------------------------------------------------------
@@ -250,6 +241,11 @@ FROM separations_grouped
 GROUP BY personnel_action_effective_date_yyyymm
 ORDER BY personnel_action_effective_date_yyyymm DESC;
 
+
+
+
+
+
 /* Join separations to employment data to be able to explore counts by scale of headcount */
 
 -- Developing join between separations and employment data to compare separation counts against headcount
@@ -267,7 +263,7 @@ emp AS (
     GROUP BY department
 ),
 separations_grouped AS (
-    -- Classifies separation groups to aggregate
+    -- Classifies separation groups for aggregation
     SELECT
         *,
         CASE
@@ -330,7 +326,7 @@ emp AS (
     GROUP BY department
 ),
 separations_grouped AS (
-    -- Classifies separation groups to aggregate
+    -- Classifies separation groups for aggregation
     SELECT
         *,
         CASE
