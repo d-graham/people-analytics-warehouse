@@ -1,5 +1,20 @@
 /* Load Silver Layer Data
 Method: truncate and load selected for scope of single month analysis
+
+Load method:
+  - decision: use truncate and load for this analysis
+  - further context: With the OPM Federal Workforce data published monthly an append method is needed to enable analysis over time and other metrics that
+    may be informative. The scope of this project is to examine workforce trends within a single month of data for which a truncate and load method is
+    sufficient. Building out the full append methodology and multi-month handling of data is set aside for future work iteration.
+
+Backfill considerations:
+  - decision: left backfill for missing sentinel values for possible enhancement available for future work
+  - further context: There exist 'NO DATA AVAILABLE' sentinel values in the separations file within occupational hierarchy dimensions that may plausibly
+    be backfilled imputed from that hierarchy (e.g. blank occupational_category for a provided occupational_series). Hierarchy is explored within the
+    tests/bronze/bronze_raw_data.sql. There are hierarchies visible around organizational, and occupational. Seeing one-to-many or many-to-many relationships
+    in these hierarchies that would involve additional columns and investigation to backfill cleanly. For this reason leaving transformations to enhance
+    data for future silver layer work (related to SCD handling for the dimensions.)
+
 */
 
 
@@ -110,7 +125,7 @@ SELECT
     TRIM(flsa_category),
     UPPER(TRIM(flsa_category_code)),
     TRIM(grade),
-    length_of_service_years,
+    CAST(NULLIF(TRIM(length_of_service_years), '') AS NUMERIC),
     locality_pay_area,
     locality_pay_area_code,
     UPPER(TRIM(nsftp_indicator)), -- data cleansing (trimming unwanted spaces, ensuring consistent case for all rows)
@@ -256,7 +271,7 @@ SELECT
     TRIM(flsa_category),
     TRIM(flsa_category_code),
     TRIM(grade),
-    length_of_service_years,
+    CAST(NULLIF(TRIM(length_of_service_years), '') AS NUMERIC),
     locality_pay_area,
     locality_pay_area_code,
     UPPER(TRIM(nsftp_indicator)),
@@ -387,7 +402,7 @@ SELECT
     count,
     TRIM(department),
     department_code,
-    drp_indicator,
+    UPPER(TRIM(drp_indicator)),
     duty_station_city,
     duty_station_code,
     duty_station_country,
@@ -403,7 +418,7 @@ SELECT
     TRIM(flsa_category),
     UPPER(TRIM(flsa_category_code)),
     TRIM(grade),
-    length_of_service_years,
+    CAST(NULLIF(TRIM(length_of_service_years), '') AS NUMERIC),
     locality_pay_area,
     locality_pay_area_code,
     UPPER(TRIM(nsftp_indicator)),
@@ -418,12 +433,12 @@ SELECT
     pay_basis_code,
     pay_plan,
     pay_plan_code,
-    personnel_action_effective_date_yyyymm,
+    TRIM(personnel_action_effective_date_yyyymm),
     personnel_office_identifier_code,
     position_occupied,
     position_occupied_code,
-    separation_category,
-    separation_category_code,
+    TRIM(separation_category),
+    UPPER(TRIM(separation_category_code)),
     service_computation_date_leave,
     stem_occupation,
     stem_occupation_type,
