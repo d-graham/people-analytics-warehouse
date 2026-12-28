@@ -88,6 +88,114 @@ FROM bronze.employment
 GROUP BY department, agency, agency_subelement
 ORDER BY department, agency, agency_subelement;
 
+/* Deeper exploration of dimension hierarchy, to assess reasonableness of backfill for missing data
+
+Observed there exist 'NO DATA PROVIDED' sentinel values in the separations file for occupational_category where occupational_series is provided. Raises
+idea that may be able to backfill some of this data. Examining for suitability to better understand hierarchy.
+
+Expectation is that two nested clean hierarchies probably exist.
+    1. Organizational hierarchy as department > agency > agency_subelement
+    2. Occupational hierarchy as occupational_category > occupational_group > occupational_series
+
+Conclusions:
+    1. Organizational hierarchy
+        - Department -> Agency: one-to-many. An agency maps to exactly one department, so department can be backfilled from agency with high confidence.
+        - Agency -> Agency_subelement: many-to-many. No reliable backfill in either direction from these two dimensions alone.
+    2. Occupational hierarchy
+        - Occupational_category -> Occupational_group: many-to-many. No reliable backfill in either direction from these two dimensions alone.
+        - Occupational_group -> Occupational_series: many-to-many. Special case where only a single occ_series has many occ_group, light cleanup possible.
+*/
+
+
+-- 1a. Organization hierarchy (top level): Department to Agency relationship
+
+-- Dimension parent-to-child relationship
+-- Result: One department for each agency, can potentially backfill missing department data from agency
+SELECT agency,
+    COUNT(DISTINCT department) AS department_count
+FROM bronze.employment
+GROUP BY agency
+ORDER BY department_count DESC, agency;
+
+-- Dimension child-to-parent relationship
+-- Result: At least one department has multiple agencies (Department of Defense), cannot conclude agency from department
+SELECT department,
+    COUNT(DISTINCT agency) AS agency_count
+FROM bronze.employment
+GROUP BY department
+ORDER BY agency_count DESC, department;
+
+-- Visually inspecting a department with more than one agency
+SELECT DISTINCT department, agency
+FROM bronze.employment
+WHERE department = 'DEPARTMENT OF DEFENSE'
+
+-- 1b. Organization hierarchy (2nd level): Agency to Agency_subelement relationship
+
+-- Dimension parent-to-child relationship
+-- Result: Many agency for some agency_subelement, cannot conclude agency from agency_subelement
+SELECT agency_subelement,
+    COUNT(DISTINCT agency) AS agency_count
+FROM bronze.employment
+GROUP BY agency_subelement
+ORDER BY agency_count DESC, agency_subelement;
+
+-- Visually inspect cases where agency_subelement exists in many agency
+SELECT DISTINCT agency, agency_subelement
+FROM bronze.employment
+WHERE agency_subelement = 'OFFICE OF THE INSPECTOR GENERAL'
+
+-- Dimension child-to-parent relationship
+-- Result: At least one agency has multiple agency_subelement (Department of Treasury), cannot conclude agency_subelement from agency
+SELECT agency,
+    COUNT(DISTINCT agency_subelement) AS agency_subelement_count
+FROM bronze.employment
+GROUP BY agency
+ORDER BY agency_subelement_count DESC, agency;
+
+-- Visually inspecting a department with more than one agency
+SELECT DISTINCT agency, agency_subelement
+FROM bronze.employment
+WHERE agency = 'DEPARTMENT OF TREASURY'
+
+-- 2a. Occupational hierarchy (top level): occupational_category to occupational_group relationship
+
+-- Dimension parent-to-child relationship
+-- Result: Many occupational_category for some occupational_group, not a good candidate to backfill missing data without other columns involved
+SELECT occupational_group,
+    COUNT(DISTINCT occupational_category) AS occ_cat_count
+FROM bronze.employment
+GROUP BY occupational_group
+ORDER BY occ_cat_count DESC, occupational_group;
+
+-- Dimension child-to-parent relationship
+-- Result: Many occupational_group for some occupational_categories, cannot conclude occupational_group from occupational_category
+SELECT occupational_category,
+    COUNT(DISTINCT occupational_group) AS occ_group_count
+FROM bronze.employment
+GROUP BY occupational_category
+ORDER BY occ_group_count DESC, occupational_category;
+
+-- 2b. Occupational hierarchy (2nd level): occupational_group to occupational_series relationship
+
+-- Dimension parent-to-child relationship
+-- Result: Many occupational_group for one occupational_series
+-- Special case, only ELECTRICIAN stands out as having more than one occupational_group. Light cleanup to backfill with this.
+SELECT occupational_series,
+    COUNT(DISTINCT occupational_group) AS occ_grp_count
+FROM bronze.employment
+GROUP BY occupational_series
+ORDER BY occ_grp_count DESC, occupational_series;
+
+-- Dimension child-to-parent relationship
+-- Result: Many occupational_series for some occupational_group, cannot conclude occupational_series from occupational_group
+SELECT occupational_group,
+    COUNT(DISTINCT occupational_series) AS occ_ser_count
+FROM bronze.employment
+GROUP BY occupational_group
+ORDER BY occ_ser_count DESC, occupational_group;
+
+/* Exploring REDACTED values */
 
 -- At high level seeing 'REDACTED' data entries for some columns. Looking for a better understanding of redaction patterns by department.
 -- DOD has 100% redaction
