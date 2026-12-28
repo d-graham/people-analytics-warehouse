@@ -1,5 +1,12 @@
 /* Q2: How many people joined and left in May, and why did they leave?
 
+To develop analysis answering the question need to review and prepare data for employment, separations, and accessions files
+and then create a marged report allowing comparison of counts across the three source files by dimensions selected.
+  - 2a Separations cleanup and join to employment data from '01_headcount.sql'
+  - 2b Accessions cleanup and join to employment data from '01_headcount.sql'
+  - 2c Join the data across Employment, Separations, and Accessions file for reporting to answer questions about population movements
+
+
 Workforce Data, unique identifiers:
   - decision: merge files on dimensions assuming each row represents a unique individual without overlap between accessions, separations, and employment
     with comment clearly stating the assumption in any results presented
@@ -36,6 +43,18 @@ Separations, past effective dates (metrics considerations):
     Whether the value of additional precision is worth the cost of maintaining a process of true-ups should be examined withinexisting data tools, industry, and
     management culture. With external audits providing a copy of the headcount snapshot before and after the reporting period, reconciled, with description
     of those numbers that changed due to past separation reporting is sufficient for their purposes in most regulated environments.
+
+Separations, nsftp_indicator:
+  - decision: Consider and comment on the nsftp_indicator for metrics developed
+  - further context: The nsftp_indicator identifies non seasonal, full-time, permanent employees. Depending on purpose of the metric workforce planning
+    decision it may be important to filter on the non seasonal, full-time, permanent employee workforce
+
+Separations, bargaining unit:
+  - decision: bargaining unit analysis is outside scope of this project
+  - further context: There exist bargaining unit data available. In private sector companies breaking this out for workforce views often makes sense as the
+    CBA's involved often define terms for handling that groups differently from other non-union employees, or other unions. Trends can differ between these
+    bargaining units. To contain scope of the project chose to leave out analysis at the bargaining unit level.
+
 */
 
 /* ----------------------------------------------------------
@@ -93,7 +112,7 @@ FROM silver.separations
 GROUP BY separation_category, separation_category_code, separation_group
 ORDER BY separation_category;
 
-/* Apply separation categories and structure query to support aggregation */
+/* Apply separation classification and structure query to support aggregation */
 
 -- Query moves the classification into a CTE for reuse in later queries
 -- Provides high level look of counts by seperation classifications developed
@@ -144,7 +163,7 @@ SELECT
     SUM(CASE WHEN separation_group = 'Other' THEN 1 ELSE 0 END) AS count_sep_other, -- count separation voluntary
     SUM(CASE WHEN separation_group = 'Structural' THEN 1 ELSE 0 END) AS count_sep_structural, -- count separation voluntary
     SUM(CASE WHEN separation_group = 'Transfer Out' THEN 1 ELSE 0 END) AS count_sep_transfer -- count separation voluntary
-FROM separations_grouped
+FROM separations_grouped;
 
 
 -- Query brings in dimension 'Department' resulting in first sense of separation counts across federal workforce by department
@@ -242,6 +261,68 @@ GROUP BY personnel_action_effective_date_yyyymm
 ORDER BY personnel_action_effective_date_yyyymm DESC;
 
 
+/* Inspect separations nsftp_indicator */
+
+-- separations nsftp_indicator counts by separations reason groups
+WITH separations_grouped AS (
+    SELECT
+        *,
+        CASE
+            WHEN drp_indicator = 'Y' THEN 'Structural'
+            WHEN separation_category_code IN ('SH', 'SJ') THEN 'Structural'
+            WHEN separation_category_code IN ('SD', 'SE', 'SG') AND drp_indicator = 'N' THEN 'Retirement'
+            WHEN separation_category_code IN ('SA', 'SB') AND drp_indicator = 'N' THEN 'Transfer Out'
+            WHEN separation_category_code IN ('SC') AND drp_indicator = 'N' THEN 'Voluntary'
+            WHEN separation_category_code IN ('SL') AND drp_indicator = 'N' THEN 'Other'
+            ELSE 'Unexpected Condition'
+        END AS separation_group
+    FROM silver.separations
+)
+SELECT
+    separation_group,
+    COUNT(*) AS count_separations,
+    ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS pct_total_separations,
+    SUM(CASE WHEN nsftp_indicator = 'Y' THEN 1 ELSE 0 END) AS total_nsftp, -- count non-seasonal, full-time, permanent employees
+    ROUND(100.0 * SUM(CASE WHEN nsftp_indicator = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS pct_nsftp
+FROM separations_grouped
+GROUP BY separation_group
+ORDER BY pct_total_separations DESC;
+
+
+-- separations nsftp_indicator counts by department
+WITH separations_grouped AS (
+    SELECT
+        *,
+        CASE
+            WHEN drp_indicator = 'Y' THEN 'Structural'
+            WHEN separation_category_code IN ('SH', 'SJ') THEN 'Structural'
+            WHEN separation_category_code IN ('SD', 'SE', 'SG') AND drp_indicator = 'N' THEN 'Retirement'
+            WHEN separation_category_code IN ('SA', 'SB') AND drp_indicator = 'N' THEN 'Transfer Out'
+            WHEN separation_category_code IN ('SC') AND drp_indicator = 'N' THEN 'Voluntary'
+            WHEN separation_category_code IN ('SL') AND drp_indicator = 'N' THEN 'Other'
+            ELSE 'Unexpected Condition'
+        END AS separation_group
+    FROM silver.separations
+)
+SELECT
+    department,
+    COUNT(*) AS count_separations,
+    ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 1) AS pct_total_separations,
+    SUM(CASE WHEN nsftp_indicator = 'Y' THEN 1 ELSE 0 END) AS total_nsftp, -- count non-seasonal, full-time, permanent employees
+    ROUND(100.0 * SUM(CASE WHEN nsftp_indicator = 'Y' THEN 1 ELSE 0 END) / COUNT(*), 1) AS pct_nsftp,
+    SUM(CASE WHEN separation_group = 'Voluntary' THEN 1 ELSE 0 END) AS ct_voluntary, 
+    SUM(CASE WHEN separation_group = 'Retirement' THEN 1 ELSE 0 END) AS ct_retirement, 
+    SUM(CASE WHEN separation_group = 'Other' THEN 1 ELSE 0 END) AS ct_other, 
+    SUM(CASE WHEN separation_group = 'Structural' THEN 1 ELSE 0 END) AS ct_structural, 
+    SUM(CASE WHEN separation_group = 'Transfer Out' THEN 1 ELSE 0 END) AS ct_transfer,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Voluntary' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_voluntary,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Retirement' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_retirement,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Other' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_other,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Structural' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_structural,
+    ROUND( 100.0 * SUM(CASE WHEN separation_group = 'Transfer Out' THEN 1 ELSE 0 END) / COUNT(*), 2) AS pct_transfer
+FROM separations_grouped
+GROUP BY department
+ORDER BY count_separations DESC;
 
 
 
@@ -311,7 +392,8 @@ LEFT JOIN emp AS e ON d.department = e.department
 LEFT JOIN sep AS s ON d.department = s.department
 ORDER BY emp_ct DESC;
 
--- Validation check of counts after join (returns all records expected)
+
+/* Validation check of counts following join */
 WITH dimensions AS (
     SELECT department FROM silver.employment
     UNION
@@ -387,19 +469,3 @@ SELECT COUNT(*) FROM silver.separations
 -- Separation (17105 of 17105 records, okay)
 
 -- Validation successful
-
-/* ----------------------------------------------------------
-Prepare Accessions data for exploration and further analysis
-------------------------------------------------------------- */
-
-/* Inspect late separation effective dates by separation category */
-/* Accession reasons analysis */
-
-SELECT * FROM silver.accessions LIMIT 100;
-
-SELECT
-    accession_category,
-    accession_category_code,
-    COUNT(*) AS acc_ct
-FROM silver.accessions
-GROUP BY accession_category, accession_category_code;
